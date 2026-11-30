@@ -894,10 +894,8 @@ rclcpp::Duration URGCWrapper::computeLatency(size_t num_measurements)
     rclcpp::Duration post_offset = getNativeClockOffset(1);
     rclcpp::Duration adjusted_scan_offset = scan_offset - start_offset;
     rclcpp::Duration adjusted_post_offset = post_offset - start_offset;
-    rclcpp::Duration average_offset(
-      std::chrono::duration<double>(
-        adjusted_post_offset.nanoseconds() / 2.0 +
-        previous_offset.nanoseconds() / 2.0));
+    rclcpp::Duration average_offset = rclcpp::Duration::from_nanoseconds(
+      (adjusted_post_offset.nanoseconds() + previous_offset.nanoseconds()) / 2);
 
     time_offsets.push_back(adjusted_scan_offset - average_offset);
 
