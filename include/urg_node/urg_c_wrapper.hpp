@@ -173,6 +173,8 @@ public:
 
   void setUserLatency(const double latency);
 
+  void setSynchronizeTime(bool synchronize_time);
+
   bool setAngleLimitsAndCluster(double & angle_min, double & angle_max, int cluster);
 
   void setSkip(int skip);
@@ -195,6 +197,8 @@ private:
   bool isMultiEchoSupported();
 
   rclcpp::Duration getAngularTimeOffset() const;
+
+  rclcpp::Time getSynchronizedTime(long time_stamp, unsigned long long system_time_stamp);  // NOLINT
 
   rclcpp::Duration getNativeClockOffset(size_t num_measurements);
 
@@ -249,6 +253,7 @@ private:
   rclcpp::Duration system_latency_;
   rclcpp::Duration user_latency_;
 
+  bool synchronize_time_;
   double hardware_clock_;
   long last_hardware_time_stamp_;  // NOLINT
   double hardware_clock_adj_;

@@ -61,6 +61,7 @@ urg_node:
     publish_intensity: false
     publish_multiecho: false
     calibrate_time: false
+    synchronize_time: false
     default_user_latency: 0
     diagnostics_tolerance: 0.05
     diagnostics_window_time: 5.0

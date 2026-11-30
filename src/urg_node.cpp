@@ -61,6 +61,7 @@ UrgNode::UrgNode(const rclcpp::NodeOptions & node_options)
   serial_port_("/dev/cu.usbmodem141101"),
   serial_baud_(115200),
   calibrate_time_(false),
+  synchronize_time_(false),
   publish_intensity_(false),
   publish_multiecho_(false),
   diagnostics_tolerance_(0.05),
@@ -74,7 +75,6 @@ UrgNode::UrgNode(const rclcpp::NodeOptions & node_options)
   laser_frame_id_("laser"),
   service_yield_(true)
 {
-  (void) synchronize_time_;
   // urg_c writes to the Hokuyo socket without MSG_NOSIGNAL. When the peer
   // resets the connection, the next write raises SIGPIPE, whose default
   // action kills the driver before its reconnect logic runs. Ignored, the
@@ -92,6 +92,7 @@ void UrgNode::initSetup()
   serial_port_ = this->declare_parameter<std::string>("serial_port", serial_port_);
   serial_baud_ = this->declare_parameter<int>("serial_baud", serial_baud_);
   calibrate_time_ = this->declare_parameter<bool>("calibrate_time", calibrate_time_);
+  synchronize_time_ = this->declare_parameter<bool>("synchronize_time", synchronize_time_);
   publish_intensity_ = this->declare_parameter<bool>("publish_intensity", publish_intensity_);
   publish_multiecho_ = this->declare_parameter<bool>("publish_multiecho", publish_multiecho_);
   error_limit_ = this->declare_parameter<int>("error_limit", error_limit_);
@@ -478,6 +479,7 @@ bool UrgNode::connect()
 
     urg_->setFrameId(laser_frame_id_);
     urg_->setUserLatency(default_user_latency_);
+    urg_->setSynchronizeTime(synchronize_time_);
 
     return true;
   } catch (const std::runtime_error & e) {

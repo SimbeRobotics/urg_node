@@ -34,6 +34,7 @@
 #include <urg_node/urg_c_wrapper.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <cinttypes>
 #include <limits>
 #include <memory>
@@ -58,8 +59,6 @@ URGCWrapper::URGCWrapper(
   user_latency_(std::chrono::seconds(0)),
   logger_(logger)
 {
-  (void) adj_alpha_;
-
   long baudrate_or_port = (long)ip_port_;  // NOLINT
   const char * device = ip_address_.c_str();
 
@@ -93,8 +92,6 @@ URGCWrapper::URGCWrapper(
   user_latency_(std::chrono::seconds(0)),
   logger_(logger)
 {
-  (void) adj_alpha_;
-
   long baudrate_or_port = (long)serial_baud_;  // NOLINT
   const char * device = serial_port_.c_str();
 
@@ -148,6 +145,7 @@ void URGCWrapper::initialize(bool & using_intensity, bool & using_multiecho)
   cluster_ = 1;
   skip_ = 0;
 
+  synchronize_time_ = false;
   hardware_clock_ = 0.0;
   last_hardware_time_stamp_ = 0;
   hardware_clock_adj_ = 0.0;
@@ -234,8 +232,11 @@ bool URGCWrapper::grabScan(sensor_msgs::msg::LaserScan & msg)
   }
 
   // Fill scan
-  builtin_interfaces::msg::Time stampTime = rclcpp::Time(static_cast<int64_t>(system_time_stamp)) +
-    system_latency_ + user_latency_ + getAngularTimeOffset();
+  rclcpp::Time system_time = synchronize_time_ ?
+    getSynchronizedTime(time_stamp, system_time_stamp) :
+    rclcpp::Time(static_cast<int64_t>(system_time_stamp));
+  builtin_interfaces::msg::Time stampTime = system_time + system_latency_ + user_latency_ +
+    getAngularTimeOffset();
   msg.header.stamp = stampTime;
   msg.ranges.resize(num_beams);
 
@@ -286,8 +287,11 @@ bool URGCWrapper::grabScan(sensor_msgs::msg::MultiEchoLaserScan & msg)
 
   // Fill scan
   // (uses vector.reserve wherever possible to avoid initalization and unecessary memory expansion)
-  builtin_interfaces::msg::Time stampTime = rclcpp::Time(system_time_stamp) + system_latency_ +
-    user_latency_ + getAngularTimeOffset();
+  rclcpp::Time system_time = synchronize_time_ ?
+    getSynchronizedTime(time_stamp, system_time_stamp) :
+    rclcpp::Time(static_cast<int64_t>(system_time_stamp));
+  builtin_interfaces::msg::Time stampTime = system_time + system_latency_ + user_latency_ +
+    getAngularTimeOffset();
   msg.header.stamp = stampTime;
 
   msg.ranges.reserve(num_beams);
@@ -792,6 +796,11 @@ void URGCWrapper::setUserLatency(const double latency)
   user_latency_ = rclcpp::Duration(std::chrono::duration<double>(latency));
 }
 
+void URGCWrapper::setSynchronizeTime(bool synchronize_time)
+{
+  synchronize_time_ = synchronize_time;
+}
+
 // Must be called before urg_start
 bool URGCWrapper::setAngleLimitsAndCluster(double & angle_min, double & angle_max, int cluster)
 {
@@ -1002,5 +1011,42 @@ rclcpp::Duration URGCWrapper::getTimeStampOffset(size_t num_measurements)
     time_offsets.begin(),
     time_offsets.begin() + time_offsets.size() / 2, time_offsets.end());
   return time_offsets[time_offsets.size() / 2];
+}
+
+// Smooths host receive time onto the sensor clock: an EMA of the host minus
+// sensor offset removes receive jitter while following clock drift.
+rclcpp::Time URGCWrapper::getSynchronizedTime(
+  long time_stamp, unsigned long long system_time_stamp)  // NOLINT
+{
+  const rclcpp::Time system_time(static_cast<int64_t>(system_time_stamp));
+
+  const uint32_t t1 = static_cast<uint32_t>(time_stamp);
+  const uint32_t t0 = static_cast<uint32_t>(last_hardware_time_stamp_);
+  // Hokuyo uses a 24-bit millisecond counter
+  const uint32_t mask = 0x00ffffff;
+  hardware_clock_ += static_cast<double>(mask & (t1 - t0)) / 1000.0;
+  const double cur_adj = system_time.seconds() - hardware_clock_;
+  if (adj_count_ > 0) {
+    hardware_clock_adj_ = adj_alpha_ * cur_adj + (1.0 - adj_alpha_) * hardware_clock_adj_;
+  } else {
+    hardware_clock_adj_ = cur_adj;
+  }
+  adj_count_++;
+  last_hardware_time_stamp_ = time_stamp;
+
+  // Use host time until the EMA has settled
+  if (adj_count_ <= 100) {
+    return system_time;
+  }
+  const rclcpp::Time stamp(static_cast<int64_t>((hardware_clock_ + hardware_clock_adj_) * 1e9));
+  // A large error means a clock warp: restart the EMA
+  if (std::fabs((stamp - system_time).seconds()) > 0.1) {
+    adj_count_ = 0;
+    hardware_clock_ = 0.0;
+    last_hardware_time_stamp_ = 0;
+    RCLCPP_INFO(logger_, "Detected clock warp, reset time synchronization");
+    return system_time;
+  }
+  return stamp;
 }
 }  // namespace urg_node
