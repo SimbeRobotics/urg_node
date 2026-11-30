@@ -66,6 +66,7 @@ urg_node:
     diagnostics_tolerance: 0.05
     diagnostics_window_time: 5.0
     error_limit: 4
+    error_reset_period: 5.0
     get_detailed_status: false
     cluster: 0
     skip: 1

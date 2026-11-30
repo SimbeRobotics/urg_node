@@ -127,6 +127,7 @@ private:
   uint16_t error_code_;
   int error_count_;
   int error_limit_;
+  double error_reset_period_;
   bool lockout_status_;
   rclcpp::Duration system_latency_;
   rclcpp::Duration user_latency_;

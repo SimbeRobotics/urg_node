@@ -50,6 +50,7 @@ UrgNode::UrgNode(const rclcpp::NodeOptions & node_options)
   error_code_(0),
   error_count_(0),
   error_limit_(4),
+  error_reset_period_(5.0),
   lockout_status_(false),
   system_latency_(std::chrono::seconds(0)),
   user_latency_(std::chrono::seconds(0)),
@@ -96,6 +97,7 @@ void UrgNode::initSetup()
   publish_intensity_ = this->declare_parameter<bool>("publish_intensity", publish_intensity_);
   publish_multiecho_ = this->declare_parameter<bool>("publish_multiecho", publish_multiecho_);
   error_limit_ = this->declare_parameter<int>("error_limit", error_limit_);
+  error_reset_period_ = this->declare_parameter<double>("error_reset_period", error_reset_period_);
   diagnostics_tolerance_ = this->declare_parameter<double>(
     "diagnostics_tolerance",
     diagnostics_tolerance_);
@@ -541,6 +543,7 @@ void UrgNode::scanThread()
       continue;  // Return to top of main loop
     }
 
+    auto error_window_start = std::chrono::steady_clock::now();
     while (!close_scan_) {
       // Don't allow external access during grabbing the scan.
       try {
@@ -584,6 +587,15 @@ void UrgNode::scanThread()
         rclcpp::sleep_for(std::chrono::seconds(2));
 
         break;  // Return to top of main loop
+      }
+
+      // Reconnect on a burst of errors, not on isolated ones spread over hours.
+      const auto now = std::chrono::steady_clock::now();
+      if (error_reset_period_ > 0.0 &&
+        now - error_window_start >= std::chrono::duration<double>(error_reset_period_))
+      {
+        error_count_ = 0;
+        error_window_start = now;
       }
     }
   }
