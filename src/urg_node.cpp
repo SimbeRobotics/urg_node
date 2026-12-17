@@ -543,8 +543,10 @@ void UrgNode::scanThread()
       continue;  // Return to top of main loop
     }
 
-    auto error_window_start = std::chrono::steady_clock::now();
+    auto last_error_time = std::chrono::steady_clock::now();
     while (!close_scan_) {
+      const int errors_before_scan = error_count_;
+
       // Don't allow external access during grabbing the scan.
       try {
         std::unique_lock<std::mutex> lock(lidar_mutex_);
@@ -580,6 +582,11 @@ void UrgNode::scanThread()
         service_yield_ = false;
       }
 
+      const auto now = std::chrono::steady_clock::now();
+      if (error_count_ > errors_before_scan) {
+        last_error_time = now;
+      }
+
       // Reestablish connection if things seem to have gone wrong.
       if (error_count_ > error_limit_) {
         RCLCPP_ERROR(this->get_logger(), "Error count exceeded limit, reconnecting.");
@@ -590,12 +597,10 @@ void UrgNode::scanThread()
       }
 
       // Reconnect on a burst of errors, not on isolated ones spread over hours.
-      const auto now = std::chrono::steady_clock::now();
       if (error_reset_period_ > 0.0 &&
-        now - error_window_start >= std::chrono::duration<double>(error_reset_period_))
+        now - last_error_time >= std::chrono::duration<double>(error_reset_period_))
       {
         error_count_ = 0;
-        error_window_start = now;
       }
     }
   }
